@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Love8 - رسم مع حبيبك</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+    }
+    body {
+      background: linear-gradient(135deg, #ff6b9d, #ffafbd);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+      color: white;
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 15px;
+    }
+    .time {
+      font-size: 32px;
+      font-weight: bold;
+    }
+    .date {
+      opacity: 0.9;
+    }
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      max-width: 600px;
+      height: 500px;
+      background: white;
+      border-radius: 20px;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.2);
+      overflow: hidden;
+    }
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+    .heart-bg {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 180px;
+      color: rgba(255, 107, 151, 0.1);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .toolbar {
+      position: absolute;
+      bottom: 15px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.65);
+      padding: 10px 15px;
+      border-radius: 30px;
+      display: flex;
+      gap: 12px;
+      z-index: 10;
+      backdrop-filter: blur(5px);
+    }
+    .tool-btn {
+      background: white;
+      border: none;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    .tool-btn.active {
+      border: 3px solid gold;
+    }
+    #colorPicker {
+      background: white;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    .clear-btn {
+      background: #ff4757 !important;
+      color: white !important;
+      font-weight: bold;
+      padding: 0 14px !important;
+      border-radius: 12px !important;
+      width: auto !important;
+      font-size: 14px;
+    }
+    .caption {
+      margin-top: 20px;
+      background: rgba(0,0,0,0.4);
+      padding: 8px 20px;
+      border-radius: 15px;
+      font-weight: bold;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <div class="time" id="liveTime">--:--</div>
+  <div class="date" id="liveDate">Loading...</div>
+</div>
+
+<div class="canvas-container">
+  <div class="heart-bg">♥</div>
+  <canvas id="canvas"></canvas>
+
+  <div class="toolbar">
+    <button onclick="setTool('pen')" class="tool-btn active" title="قلم">✏️</button>
+    <button onclick="setTool('eraser')" class="tool-btn" title="مسّاحة">🧽</button>
+    <select id="colorPicker" onchange="changeColor(this.value)">
+      <option value="#ff4757">أحمر</option>
+      <option value="#2ed573">أخضر</option>
+      <option value="#1e90ff">أزرق</option>
+      <option value="#ffa502">برتقالي</option>
+      <option value="#ff6348">طماطم</option>
+      <option value="#ffffff">أبيض</option>
+      <option value="#000000">أسود</option>
+    </select>
+    <button onclick="clearAll()" class="tool-btn clear-btn">🗑️ مسح</button>
+  </div>
+</div>
+
+<div class="caption">ارسم هنا — وحبيبك يشوفه مباشر! ❤️</div>
+
+<!-- Firebase SDK (compatibility mode) -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+<script>
+  // ✅ ضع هنا كود Firebase الخاص بك (من مشروعك)
+  const firebaseConfig = {
+    apiKey: "AIzaSyAOm_j_KkpXCkIn7quNz5pRve_L48ZaNpQ",
+    authDomain: "love8-draw.firebaseapp.com",
+    databaseURL: "https://love8-draw-default-rtdb.firebaseio.com",
+    projectId: "love8-draw",
+    storageBucket: "love8-draw.firebasestorage.app",
+    messagingSenderId: "87786701824",
+    appId: "1:87786701824:web:fa1ee64596427f42de04e5"
+  };
+
+  // Initialize Firebase
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+  const drawingsRef = db.ref('drawings');
+
+  // Canvas
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  function resizeCanvas() {
+    const container = canvas.parentElement;
+    canvas.width = container.clientWidth;
+    canvas.height = container.clientHeight;
+    drawBackground();
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // Background
+  function drawBackground() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(255, 107, 151, 0.1)';
+    ctx.font = '180px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('♥', canvas.width / 2, canvas.height / 2);
+  }
+
+  // Time & Date (real-time at load)
+  (function updateDateTime() {
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const dateStr = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    document.getElementById('liveTime').textContent = timeStr;
+    document.getElementById('liveDate').textContent = dateStr;
+  })();
+
+  // Drawing
+  let isDrawing = false;
+  let currentTool = 'pen';
+  let currentColor = '#ff4757';
+
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = currentColor;
+
+  function startDraw(e) {
+    isDrawing = true;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    drawingsRef.push({ x, y, t: 's', tool: currentTool, c: currentColor });
+  }
+
+  function draw(e) {
+    if (!isDrawing) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    drawingsRef.push({ x, y, t: 'd', tool: currentTool, c: currentColor });
+  }
+
+  canvas.addEventListener('mousedown', startDraw);
+  canvas.addEventListener('mousemove', draw);
+  canvas.addEventListener('mouseup', () => isDrawing = false);
+  canvas.addEventListener('mouseout', () => isDrawing = false);
+
+  // Touch (mobile)
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    startDraw({ clientX: t.clientX, clientY: t.clientY });
+  });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    draw({ clientX: t.clientX, clientY: t.clientY });
+  });
+  canvas.addEventListener('touchend', () => isDrawing = false);
+
+  // Tools
+  function setTool(tool) {
+    currentTool = tool;
+    document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+    event.target.classList.add('active');
+    if (tool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = 20;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = currentColor;
+    }
+  }
+
+  function changeColor(color) {
+    currentColor = color;
+    if (currentTool === 'pen') ctx.strokeStyle = color;
+  }
+
+  function clearAll() {
+    drawBackground();
+    drawingsRef.remove();
+  }
+
+  // Receive from partner
+  drawingsRef.on('child_added', (snap) => {
+    const p = snap.val();
+    if (p.tool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = 20;
+      if (p.t === 's') { ctx.beginPath(); ctx.moveTo(p.x, p.y); }
+      else if (p.t === 'd') { ctx.lineTo(p.x, p.y); ctx.stroke(); }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = 3;
+    } else {
+      ctx.strokeStyle = p.c || '#ff4757';
+      ctx.lineWidth = 3;
+      if (p.t === 's') { ctx.beginPath(); ctx.moveTo(p.x, p.y); }
+      else if (p.t === 'd') { ctx.lineTo(p.x, p.y); ctx.stroke(); }
+    }
+  });
+</script>
+
+</body>
+</html>
